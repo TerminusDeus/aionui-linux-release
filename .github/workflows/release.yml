@@ -1,4 +1,4 @@
-name: Dezor Release
+name: Sber Jazz Release
 
 on:
   workflow_dispatch:
@@ -14,18 +14,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Resolve latest Dezor version
+      - name: Resolve latest Sber Jazz version
         id: version
         run: |
-          LATEST_VERSION=$(curl -fsSL "https://aur.archlinux.org/rpc/?v=5&type=info&arg[]=dezor" | jq -r '.results[0].Version' | cut -d'-' -f1)
-          if [ -z "$LATEST_VERSION" ] || [ "$LATEST_VERSION" = "null" ]; then
-            echo "Failed to resolve latest Dezor version" >&2
+          USER_AGENT='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36'
+          LOC='https://salutejazz.ru/calls'
+          PAGE="$(curl -fsSL --user-agent "$USER_AGENT" "$LOC")" || {
+            echo "Fetching ${LOC} failed" >&2
+            exit 1
+          }
+          LATEST_VERSION="$(printf '%s' "$PAGE" | grep -oP 'v\K[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)" || true
+          if [ -z "$LATEST_VERSION" ]; then
+            echo "Failed to resolve latest Sber Jazz version from ${LOC}" >&2
             exit 1
           fi
-          DL="https://cdn.dezor.net/updates/net.dezor.browser/linux/Dezor-v${LATEST_VERSION}-x86_64.AppImage"
+          DL="https://dl.salutejazz.ru/desktop/latest/jazz.AppImage"
           echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
           echo "dl=${DL}" >> "$GITHUB_OUTPUT"
-          echo "Detected Dezor version: ${LATEST_VERSION}"
+          echo "Detected Sber Jazz version: ${LATEST_VERSION}"
           echo "Download URL: ${DL}"
 
       - name: Check if release already exists
@@ -47,9 +53,9 @@ jobs:
         env:
           DL: ${{ steps.version.outputs.dl }}
         run: |
-          http_code=$(curl -fsIL -o /dev/null -w '%{http_code}' "$DL")
-          content_type=$(curl -fsIL "$DL" | gawk -v IGNORECASE=1 '/^content-type:/ {sub("\r$", "", $2); print tolower($2)}' | tail -n1)
-          dl_size=$(curl -fsIL "$DL" | gawk -v IGNORECASE=1 '/^Content-Length/ {sub("\r$", "", $2); print $2}' | tail -n1 | numfmt --to=iec | sed 's/^0*//')
+          http_code=$(curl -sIL -o /dev/null -w '%{http_code}' "$DL")
+          content_type=$(curl -sIL "$DL" | gawk -v IGNORECASE=1 '/^content-type:/ {sub("\r$", "", $2); print tolower($2)}' | tail -n1)
+          dl_size=$(curl -sIL "$DL" | gawk -v IGNORECASE=1 '/^Content-Length/ {sub("\r$", "", $2); print $2}' | tail -n1 | numfmt --to=iec | sed 's/^0*//')
 
           if [ "$http_code" != "200" ]; then
             echo "Unexpected HTTP status ${http_code} for ${DL}" >&2
@@ -65,13 +71,13 @@ jobs:
           echo "dl_size=${dl_size}" >> "$GITHUB_OUTPUT"
           echo "HTTP ${http_code}, Content-Type: ${content_type}, Size: ${dl_size}"
 
-      - name: Download Dezor AppImage
+      - name: Download Sber Jazz AppImage
         if: steps.check-release.outputs.exists == 'false'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DL: ${{ steps.version.outputs.dl }}
         run: |
-          ASSET="Dezor-${VERSION}-x86_64.AppImage"
+          ASSET="SberJazz-${VERSION}-x86_64.AppImage"
           curl -fL --retry 3 -o "$ASSET" "$DL"
           chmod +x "$ASSET"
           sha256sum "$ASSET" > "${ASSET}.sha256"
@@ -84,12 +90,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           DL_SIZE: ${{ steps.verify.outputs.dl_size }}
         run: |
-          ASSET="Dezor-${VERSION}-x86_64.AppImage"
+          ASSET="SberJazz-${VERSION}-x86_64.AppImage"
           gh release create "v${VERSION}" "$ASSET" "${ASSET}.sha256" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Dezor ${VERSION}" \
+            --title "Sber Jazz ${VERSION}" \
             --notes "$(cat <<EOF
-          Automated release of Dezor ${VERSION} for Linux (x86_64).
+          Automated release of Sber Jazz ${VERSION} for Linux (x86_64).
 
           ## Downloads
           - \`${ASSET}\` (${DL_SIZE})
