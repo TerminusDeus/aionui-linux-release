@@ -1,4 +1,4 @@
-name: Msty Studio Release
+name: Dezor Release
 
 on:
   workflow_dispatch:
@@ -14,16 +14,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Resolve latest Msty Studio version
+      - name: Resolve latest Dezor version
         id: version
         run: |
-          LATEST_VERSION=$(curl -fsSL "https://formulae.brew.sh/api/cask/mstystudio.json" | jq -r '.version')
+          LATEST_VERSION=$(curl -fsSL "https://aur.archlinux.org/rpc/?v=5&type=info&arg[]=dezor" | jq -r '.results[0].Version' | cut -d'-' -f1)
           if [ -z "$LATEST_VERSION" ] || [ "$LATEST_VERSION" = "null" ]; then
-            echo "Failed to resolve latest Msty Studio version" >&2
+            echo "Failed to resolve latest Dezor version" >&2
             exit 1
           fi
+          DL="https://cdn.dezor.net/updates/net.dezor.browser/linux/Dezor-v${LATEST_VERSION}-x86_64.AppImage"
           echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Detected Msty Studio version: ${LATEST_VERSION}"
+          echo "dl=${DL}" >> "$GITHUB_OUTPUT"
+          echo "Detected Dezor version: ${LATEST_VERSION}"
+          echo "Download URL: ${DL}"
 
       - name: Check if release already exists
         id: check-release
@@ -42,7 +45,7 @@ jobs:
         id: verify
         if: steps.check-release.outputs.exists == 'false'
         env:
-          DL: https://next-assets.msty.studio/app/latest/linux/MstyStudio_x86_64.AppImage
+          DL: ${{ steps.version.outputs.dl }}
         run: |
           http_code=$(curl -fsIL -o /dev/null -w '%{http_code}' "$DL")
           content_type=$(curl -fsIL "$DL" | gawk -v IGNORECASE=1 '/^content-type:/ {sub("\r$", "", $2); print tolower($2)}' | tail -n1)
@@ -62,13 +65,13 @@ jobs:
           echo "dl_size=${dl_size}" >> "$GITHUB_OUTPUT"
           echo "HTTP ${http_code}, Content-Type: ${content_type}, Size: ${dl_size}"
 
-      - name: Download Msty Studio AppImage
+      - name: Download Dezor AppImage
         if: steps.check-release.outputs.exists == 'false'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          DL: https://next-assets.msty.studio/app/latest/linux/MstyStudio_x86_64.AppImage
+          DL: ${{ steps.version.outputs.dl }}
         run: |
-          ASSET="MstyStudio-${VERSION}-x86_64.AppImage"
+          ASSET="Dezor-${VERSION}-x86_64.AppImage"
           curl -fL --retry 3 -o "$ASSET" "$DL"
           chmod +x "$ASSET"
           sha256sum "$ASSET" > "${ASSET}.sha256"
@@ -81,12 +84,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           DL_SIZE: ${{ steps.verify.outputs.dl_size }}
         run: |
-          ASSET="MstyStudio-${VERSION}-x86_64.AppImage"
+          ASSET="Dezor-${VERSION}-x86_64.AppImage"
           gh release create "v${VERSION}" "$ASSET" "${ASSET}.sha256" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Msty Studio ${VERSION}" \
+            --title "Dezor ${VERSION}" \
             --notes "$(cat <<EOF
-          Automated release of Msty Studio ${VERSION} for Linux (x86_64).
+          Automated release of Dezor ${VERSION} for Linux (x86_64).
 
           ## Downloads
           - \`${ASSET}\` (${DL_SIZE})
