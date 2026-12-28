@@ -1,4 +1,4 @@
-name: Sber Jazz Release
+name: AionUi Release
 
 on:
   workflow_dispatch:
@@ -14,24 +14,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Resolve latest Sber Jazz version
+      - name: Resolve latest AionUi version
         id: version
         run: |
-          USER_AGENT='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36'
-          LOC='https://salutejazz.ru/calls'
-          PAGE="$(curl -fsSL --user-agent "$USER_AGENT" "$LOC")" || {
-            echo "Fetching ${LOC} failed" >&2
-            exit 1
-          }
-          LATEST_VERSION="$(printf '%s' "$PAGE" | grep -oP 'v\K[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)" || true
-          if [ -z "$LATEST_VERSION" ]; then
-            echo "Failed to resolve latest Sber Jazz version from ${LOC}" >&2
+          LATEST_VERSION=$(curl -fsSL "https://aur.archlinux.org/rpc/?v=5&type=info&arg[]=aionui" | jq -r '.results[0].Version' | cut -d'-' -f1)
+          if [ -z "$LATEST_VERSION" ] || [ "$LATEST_VERSION" = "null" ]; then
+            echo "Failed to resolve latest AionUi version from AUR" >&2
             exit 1
           fi
-          DL="https://dl.salutejazz.ru/desktop/latest/jazz.AppImage"
+          DL="https://static.aionui.com/releases/${LATEST_VERSION}/AionUi-${LATEST_VERSION}-linux-amd64.deb"
           echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
           echo "dl=${DL}" >> "$GITHUB_OUTPUT"
-          echo "Detected Sber Jazz version: ${LATEST_VERSION}"
+          echo "Detected AionUi version: ${LATEST_VERSION}"
           echo "Download URL: ${DL}"
 
       - name: Check if release already exists
@@ -71,45 +65,146 @@ jobs:
           echo "dl_size=${dl_size}" >> "$GITHUB_OUTPUT"
           echo "HTTP ${http_code}, Content-Type: ${content_type}, Size: ${dl_size}"
 
-      - name: Download Sber Jazz AppImage
+      - name: Install build dependencies
+        if: steps.check-release.outputs.exists == 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            jq curl wget binutils patchelf desktop-file-utils \
+            zsync squashfs-tools xvfb
+          install_pkg() {
+            for pkg in "$@"; do
+              if apt-cache show "$pkg" >/dev/null 2>&1; then
+                sudo apt-get install -y --no-install-recommends "$pkg"
+                return 0
+              fi
+            done
+            echo "Warning: none of '$*' are available, continuing" >&2
+            return 0
+          }
+          install_pkg libgtk-3-0t64 libgtk-3-0
+          install_pkg libasound2t64 libasound2
+          install_pkg libatspi2.0-0t64 libatspi2.0-0
+          install_pkg libcups2t64 libcups2
+          install_pkg libpipewire-0.3-0t64 libpipewire-0.3-0
+          install_pkg libnotify4 libnotify4t64
+          install_pkg libuuid1 libuuid1t64
+          for pkg in libnss3 libxss1 libxtst6 libgbm1 libsecret-1-0 \
+            libxkbcommon0 libdrm2 libpulse0 libp11-kit0 xdg-utils; do
+            sudo apt-get install -y --no-install-recommends "$pkg" || true
+          done
+
+      - name: Build AnyLinux AppImage from .deb
+        id: build
         if: steps.check-release.outputs.exists == 'false'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DL: ${{ steps.version.outputs.dl }}
         run: |
-          ASSET="SberJazz-${VERSION}-x86_64.AppImage"
-          curl -fL --retry 3 -o "$ASSET" "$DL"
-          chmod +x "$ASSET"
-          sha256sum "$ASSET" > "${ASSET}.sha256"
-          cat "${ASSET}.sha256"
+          set -euo pipefail
+
+          BUILD_DIR="$PWD/build"
+          rm -rf "$BUILD_DIR"
+          mkdir -p "$BUILD_DIR/deb-root" "$BUILD_DIR/AppDir/bin"
+          cd "$BUILD_DIR"
+
+          DEB="AionUi-${VERSION}-linux-amd64.deb"
+          curl -fL --retry 3 -o "$DEB" "$DL"
+          dpkg-deb -x "$DEB" ./deb-root
+
+          MAIN_BIN_FILE=$(find ./deb-root -type f -executable \( -iname 'aionui' -o -iname 'AionUi' \) | head -n 1)
+          if [ -z "$MAIN_BIN_FILE" ]; then
+            echo "Failed to locate AionUi executable inside ${DEB}" >&2
+            exit 1
+          fi
+          APP_PAYLOAD_DIR=$(dirname "$MAIN_BIN_FILE")
+          echo "Main executable: ${MAIN_BIN_FILE}"
+          echo "Payload directory: ${APP_PAYLOAD_DIR}"
+          cp -a "${APP_PAYLOAD_DIR}"/. ./AppDir/bin/
+
+          DESKTOP_FILE=$(find ./deb-root -type f -name '*.desktop' | head -n 1 || true)
+          if [ -n "$DESKTOP_FILE" ]; then
+            cp "$DESKTOP_FILE" ./AionUi.desktop
+          else
+            cat > ./AionUi.desktop <<'EOF'
+          [Desktop Entry]
+          Name=AionUi
+          Comment=AionUi
+          Exec=AionUi %U
+          Terminal=false
+          Type=Application
+          Icon=AionUi
+          Categories=Office;Utility;
+          MimeType=x-scheme-handler/aionui;
+          EOF
+          fi
+          sed -i -E 's|^Exec=.*|Exec=AionUi %U|; s|^Icon=.*|Icon=AionUi|' ./AionUi.desktop
+
+          ICON_FILE=$(find ./deb-root -type f \( -name '*.png' -o -name '*.svg' \) | sort -V | tail -n 1 || true)
+          if [ -z "$ICON_FILE" ]; then
+            ICON_FILE="${GITHUB_WORKSPACE}/assets/logo44.png"
+          fi
+
+          wget -q "https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/quick-sharun.sh" -O ./quick-sharun.sh
+          chmod +x ./quick-sharun.sh
+
+          export ICON="$ICON_FILE"
+          export DESKTOP="$BUILD_DIR/AionUi.desktop"
+          export APPDIR="$BUILD_DIR/AppDir"
+          export OUTPATH="$BUILD_DIR/dist"
+          export OUTNAME="AionUi-${VERSION}-x86_64.AppImage"
+          export MAIN_BIN="AionUi"
+          export DEPLOY_OPENGL=1
+          export DEPLOY_VULKAN=1
+
+          ./quick-sharun.sh ./AppDir/bin/*
+          ./quick-sharun.sh --make-appimage
+
+          ASSET_NAME="AionUi-${VERSION}-x86_64.AppImage"
+          mv "./dist/${ASSET_NAME}" "./${ASSET_NAME}"
+          chmod +x "./${ASSET_NAME}"
+          sha256sum "${ASSET_NAME}" > "${ASSET_NAME}.sha256"
+          APPIMAGE_SIZE=$(numfmt --to=iec "$(stat -c%s "${ASSET_NAME}")")
+          echo "appimage_size=${APPIMAGE_SIZE}" >> "$GITHUB_OUTPUT"
+          cat "${ASSET_NAME}.sha256"
+          ls -lh "${ASSET_NAME}"
 
       - name: Create GitHub Release
         if: steps.check-release.outputs.exists == 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-          DL_SIZE: ${{ steps.verify.outputs.dl_size }}
+          APPIMAGE_SIZE: ${{ steps.build.outputs.appimage_size }}
         run: |
-          ASSET="SberJazz-${VERSION}-x86_64.AppImage"
+          ASSET_NAME="AionUi-${VERSION}-x86_64.AppImage"
+          ASSET="build/${ASSET_NAME}"
           gh release create "v${VERSION}" "$ASSET" "${ASSET}.sha256" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Sber Jazz ${VERSION}" \
+            --title "AionUi ${VERSION}" \
             --notes "$(cat <<EOF
-          Automated release of Sber Jazz ${VERSION} for Linux (x86_64).
+          Automated release of AionUi ${VERSION} for Linux (x86_64), converted from the upstream \`.deb\` package into a portable AnyLinux AppImage (\`uruntime\` + \`sharun\`).
 
           ## Downloads
-          - \`${ASSET}\` (${DL_SIZE})
-          - \`${ASSET}.sha256\`
+          - \`${ASSET_NAME}\` (${APPIMAGE_SIZE})
+          - \`${ASSET_NAME}.sha256\`
 
           Verify the download:
           \`\`\`bash
-          sha256sum -c ${ASSET}.sha256
+          sha256sum -c ${ASSET_NAME}.sha256
+          \`\`\`
+
+          Install and update with [\`bin\`](https://github.com/marcosnils/bin):
+          \`\`\`bash
+          bin install -a https://github.com/TerminusDeus/aionui-linux-release
+          bin update aionui.appimage
           \`\`\`
           EOF
           )"
 
       - name: Set last release and run timestamps
         id: set-timestamps
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           current_timestamp=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
 

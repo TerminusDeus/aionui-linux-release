@@ -10,3 +10,12 @@ Thumbs.db
 # IDE
 .idea/
 .vscode/
+
+# Build artifacts
+build/
+AppDir/
+dist/
+*.deb
+*.AppImage
+*.AppImage.sha256
+*.AppImage.zsync
