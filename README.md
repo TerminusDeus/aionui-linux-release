@@ -1,56 +1,59 @@
 <h1 align="center">
-  <img align="top" width="44" src="https://raw.githubusercontent.com/udit-001/lmstudio-linux-release/refs/heads/main/assets/logo44.png">
-  <span>LM Studio Linux Releases</span>
+  <img align="top" width="44" src="https://raw.githubusercontent.com/TerminusDeus/mstystudio-linux-release/refs/heads/main/assets/logo44.png">
+  <span>Msty Studio Linux Releases</span>
 </h1>
 
 
 <p align="center">
-  <a href="https://github.com/udit-001/lmstudio-linux-release/releases/latest" target="_blank"><img alt="release" src="https://img.shields.io/github/v/release/udit-001/lmstudio-linux-release?label=release&labelColor=%231e1e2e&color=%2300D4AA"></a>
+  <a href="https://github.com/TerminusDeus/mstystudio-linux-release/releases/latest" target="_blank"><img alt="release" src="https://img.shields.io/github/v/release/TerminusDeus/mstystudio-linux-release?label=release&labelColor=%231e1e2e&color=%2300D4AA"></a>
   <span> </span>
-  <a href="https://github.com/udit-001/lmstudio-linux-release/actions/workflows/release.yml" target="_blank"><img alt="downloads" src="https://img.shields.io/github/actions/workflow/status/udit-001/lmstudio-linux-release/release.yml?branch=main&labelColor=%231e1e2e&color=%2300D4AA"></a>
+  <a href="https://github.com/TerminusDeus/mstystudio-linux-release/actions/workflows/release.yml" target="_blank"><img alt="downloads" src="https://img.shields.io/github/actions/workflow/status/TerminusDeus/mstystudio-linux-release/release.yml?branch=main&labelColor=%231e1e2e&color=%2300D4AA"></a>
   <span> </span>
 </p>
 
 ## Overview
 
-GitHub Action to fetch the latest **LM Studio** Linux builds (AppImage & DEB) and create a release.
+GitHub Action to fetch the latest **Msty Studio** Linux `x86_64` AppImage build and create a release.
 
 ## Why?
 
-LM Studio on Linux:
+Msty Studio on Linux:
 - ❌ Doesn't auto-update
 - ❌ Doesn't provide a fixed versioned download URL
-- ✅ Has direct download links for latest builds
+- ✅ Has a direct download link for the latest Linux `x86_64` AppImage
 
-This makes it hard for Linux users to keep LM Studio up to date & this action solves that by:
-- Fetching the latest version from LM Studio's download redirects
+This makes it hard for Linux users to keep Msty Studio up to date, so this action solves that by:
+- Fetching the latest version from Homebrew's `mstystudio` cask metadata
 - Checking if that version already exists as a GitHub release
-- If not, downloading all formats (AppImage & DEB for x64 and arm64) and publishing a release
+- If not, validating the download endpoint, downloading the AppImage, generating a SHA256 checksum, and publishing a release
 
-Linux users can then update via GitHub releases, scripts, or package managers using a consistent URL.
+Linux users can then update via GitHub releases, scripts, or AppImage managers using a consistent URL.
 
 ## Available Downloads
 
 Each release includes:
-- **x64 (AMD/Intel)**: AppImage & DEB
-- **ARM64**: AppImage & DEB
+- **x86_64 (AMD/Intel AppImage)**: `MstyStudio-<VERSION>-x86_64.AppImage`
+- **SHA256 checksum**: `MstyStudio-<VERSION>-x86_64.AppImage.sha256`
+
+> Only Linux `x86_64` AppImage builds are published. ARM64 is not supported.
 
 ## Setup Auto Updates with Gear Lever
 
-To automate updates for your LM Studio AppImage on Linux, use [Gear Lever](https://github.com/mijorus/gearlever). It supports update sources like GitHub releases and static URLs. Configure the update URL based on your system architecture:
+To automate updates for your Msty Studio AppImage on Linux, use [Gear Lever](https://github.com/mijorus/gearlever). It supports update sources like GitHub releases and static URLs.
 
 - **x86_64 (AppImage)**
   ```
-  https://github.com/udit-001/lmstudio-linux-release/releases/download/*/LM-Studio-*-x64.AppImage
+  https://github.com/TerminusDeus/mstystudio-linux-release/releases/download/*/MstyStudio-*-x86_64.AppImage
   ```
 
-- **ARM64 (AppImage)**
-  ```
-  https://github.com/udit-001/lmstudio-linux-release/releases/download/*/LM-Studio-*-arm64.AppImage
-  ```
+This URL will allow automatic fetching of the latest releases. For more detailed instructions, refer to the [update guide](https://mijorus.it/posts/gearlever/update-url-info/).
 
+## Linux Runtime Notes
 
-These URLs will allow automatic fetching of the latest releases. For more detailed instructions, refer to the [update guide](https://mijorus.it/posts/gearlever/update-url-info/).
+- The AppImage is `x86_64` only.
+- AppImage support requires `libfuse2` on many distributions (e.g. `sudo apt install libfuse2`).
+- If FUSE is unavailable, run it with `--appimage-extract-and-run`.
+- If you encounter sandbox issues on some distributions, launch with `--no-sandbox` (or `--gtk-version=3` if needed).
 
 ## 📅 Release Status
 - **⏳ Last Released On**: 2026-12-20 03:56:21 UTC

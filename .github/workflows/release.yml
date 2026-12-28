@@ -1,9 +1,9 @@
-name: LM Studio Release
+name: Msty Studio Release
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 0 * * *'
+    - cron: '0 */6 * * *'
 
 jobs:
   check-and-release:
@@ -14,103 +14,108 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Fetch LM Studio version info
-        id: fetch-lmstudio
+      - name: Resolve latest Msty Studio version
+        id: version
         run: |
-          # Get redirect URLs to extract version info
-          x64_appimage_redirect=$(curl -sI "https://lmstudio.ai/download/latest/linux/x64?format=AppImage" | grep -i "^location:" | cut -d' ' -f2 | tr -d '\r')
-          x64_deb_redirect=$(curl -sI "https://lmstudio.ai/download/latest/linux/x64?format=deb" | grep -i "^location:" | cut -d' ' -f2 | tr -d '\r')
-          arm64_appimage_redirect=$(curl -sI "https://lmstudio.ai/download/latest/linux/arm64?format=AppImage" | grep -i "^location:" | cut -d' ' -f2 | tr -d '\r')
-          arm64_deb_redirect=$(curl -sI "https://lmstudio.ai/download/latest/linux/arm64?format=deb" | grep -i "^location:" | cut -d' ' -f2 | tr -d '\r')
-
-          # Extract version from URL (e.g., https://installers.lmstudio.ai/linux/x64/0.4.2-2/LM-Studio-0.4.2-2-x64.AppImage)
-          version=$(echo "$x64_appimage_redirect" | grep -oP '(?<=/linux/x64/)[^/]+')
-
-          echo "version=$version" >> $GITHUB_OUTPUT
-          echo "x64_appimage_url=$x64_appimage_redirect" >> $GITHUB_OUTPUT
-          echo "x64_deb_url=$x64_deb_redirect" >> $GITHUB_OUTPUT
-          echo "arm64_appimage_url=$arm64_appimage_redirect" >> $GITHUB_OUTPUT
-          echo "arm64_deb_url=$arm64_deb_redirect" >> $GITHUB_OUTPUT
-
-          echo "Detected version: $version"
-
-      - name: Check if version already exists
-        id: check-release
-        run: |
-          if gh release view "v${{ steps.fetch-lmstudio.outputs.version }}" --repo $GITHUB_REPOSITORY >/dev/null 2>&1; then
-            echo "exists=true" >> $GITHUB_OUTPUT
-            echo "Release already exists. Skipping."
-          else
-            echo "exists=false" >> $GITHUB_OUTPUT
+          LATEST_VERSION=$(curl -fsSL "https://formulae.brew.sh/api/cask/mstystudio.json" | jq -r '.version')
+          if [ -z "$LATEST_VERSION" ] || [ "$LATEST_VERSION" = "null" ]; then
+            echo "Failed to resolve latest Msty Studio version" >&2
+            exit 1
           fi
+          echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Detected Msty Studio version: ${LATEST_VERSION}"
+
+      - name: Check if release already exists
+        id: check-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Download LM Studio x64 AppImage
-        if: steps.check-release.outputs.exists == 'false'
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          curl -L -o LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-x64.AppImage "${{ steps.fetch-lmstudio.outputs.x64_appimage_url }}"
-          chmod +x LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-x64.AppImage
+          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v${VERSION} already exists. Skipping."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Download LM Studio x64 DEB
+      - name: Verify download headers
+        id: verify
         if: steps.check-release.outputs.exists == 'false'
+        env:
+          DL: https://next-assets.msty.studio/app/latest/linux/MstyStudio_x86_64.AppImage
         run: |
-          curl -L -o LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-x64.deb "${{ steps.fetch-lmstudio.outputs.x64_deb_url }}"
+          http_code=$(curl -fsIL -o /dev/null -w '%{http_code}' "$DL")
+          content_type=$(curl -fsIL "$DL" | gawk -v IGNORECASE=1 '/^content-type:/ {sub("\r$", "", $2); print tolower($2)}' | tail -n1)
+          dl_size=$(curl -fsIL "$DL" | gawk -v IGNORECASE=1 '/^Content-Length/ {sub("\r$", "", $2); print $2}' | tail -n1 | numfmt --to=iec | sed 's/^0*//')
 
-      - name: Download LM Studio arm64 AppImage
-        if: steps.check-release.outputs.exists == 'false'
-        run: |
-          curl -L -o LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-arm64.AppImage "${{ steps.fetch-lmstudio.outputs.arm64_appimage_url }}"
-          chmod +x LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-arm64.AppImage
+          if [ "$http_code" != "200" ]; then
+            echo "Unexpected HTTP status ${http_code} for ${DL}" >&2
+            exit 1
+          fi
+          case "$content_type" in
+            text/html*|"")
+              echo "Unexpected Content-Type '${content_type}' for ${DL}" >&2
+              exit 1
+              ;;
+          esac
 
-      - name: Download LM Studio arm64 DEB
+          echo "dl_size=${dl_size}" >> "$GITHUB_OUTPUT"
+          echo "HTTP ${http_code}, Content-Type: ${content_type}, Size: ${dl_size}"
+
+      - name: Download Msty Studio AppImage
         if: steps.check-release.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DL: https://next-assets.msty.studio/app/latest/linux/MstyStudio_x86_64.AppImage
         run: |
-          curl -L -o LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-arm64.deb "${{ steps.fetch-lmstudio.outputs.arm64_deb_url }}"
+          ASSET="MstyStudio-${VERSION}-x86_64.AppImage"
+          curl -fL --retry 3 -o "$ASSET" "$DL"
+          chmod +x "$ASSET"
+          sha256sum "$ASSET" > "${ASSET}.sha256"
+          cat "${ASSET}.sha256"
 
       - name: Create GitHub Release
         if: steps.check-release.outputs.exists == 'false'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: v${{ steps.fetch-lmstudio.outputs.version }}
-          name: LM Studio ${{ steps.fetch-lmstudio.outputs.version }}
-          body: |
-            Automated release of LM Studio ${{ steps.fetch-lmstudio.outputs.version }} for Linux
-            
-            ## Downloads
-            | Architecture | AppImage | DEB |
-            |--------------|----------|-----|
-            | x64 (AMD/Intel) | `LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-x64.AppImage` | `LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-x64.deb` |
-            | ARM64 | `LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-arm64.AppImage` | `LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-arm64.deb` |
-          files: |
-            LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-x64.AppImage
-            LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-x64.deb
-            LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-arm64.AppImage
-            LM-Studio-${{ steps.fetch-lmstudio.outputs.version }}-arm64.deb
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DL_SIZE: ${{ steps.verify.outputs.dl_size }}
+        run: |
+          ASSET="MstyStudio-${VERSION}-x86_64.AppImage"
+          gh release create "v${VERSION}" "$ASSET" "${ASSET}.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Msty Studio ${VERSION}" \
+            --notes "$(cat <<EOF
+          Automated release of Msty Studio ${VERSION} for Linux (x86_64).
+
+          ## Downloads
+          - \`${ASSET}\` (${DL_SIZE})
+          - \`${ASSET}.sha256\`
+
+          Verify the download:
+          \`\`\`bash
+          sha256sum -c ${ASSET}.sha256
+          \`\`\`
+          EOF
+          )"
 
       - name: Set last release and run timestamps
         id: set-timestamps
         run: |
           current_timestamp=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
 
-          # If a release exists, use the current timestamp for Last Released On
           if [[ "${{ steps.check-release.outputs.exists }}" == "false" ]]; then
             release_timestamp=$current_timestamp
           else
-            # Otherwise, read the last released timestamp from README.md
-            release_timestamp=$(grep -oP '(?<=\*\*⏳ Last Released On\*\*: ).*' README.md)
+            release_timestamp=$(grep -oP '(?<=\*\*⏳ Last Released On\*\*: ).*' README.md || echo "unknown")
           fi
 
-          # Set both the timestamps in environment variables for the next steps
           echo "last_run=$current_timestamp" >> $GITHUB_ENV
           echo "last_release=$release_timestamp" >> $GITHUB_ENV
 
       - name: Update README with timestamps
         run: |
-          # Remove any old status info
           sed -i '/^## 📅 Release Status/,/^$/d' README.md
-
-          # Add the updated status info
           echo -e "## 📅 Release Status" >> README.md
           echo -e "- **⏳ Last Released On**: ${{ env.last_release }}" >> README.md
           echo -e "- **🔄 Last Run**: ${{ env.last_run }}" >> README.md
