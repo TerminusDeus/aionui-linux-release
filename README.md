@@ -56,5 +56,5 @@ This URL will allow automatic fetching of the latest releases. For more detailed
 - If you encounter sandbox issues on some distributions, launch with `--no-sandbox` (or `--gtk-version=3` if needed).
 
 ## 📅 Release Status
-- **⏳ Last Released On**: 2026-12-20 03:56:21 UTC
-- **🔄 Last Run**: 2026-12-28 05:04:11 UTC
+- **⏳ Last Released On**: 2026-12-28 08:38:44 UTC
+- **🔄 Last Run**: 2026-12-28 08:38:44 UTC
