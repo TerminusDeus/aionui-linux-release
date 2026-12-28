@@ -156,6 +156,9 @@ jobs:
           export MAIN_BIN="AionUi"
           export DEPLOY_OPENGL=1
           export DEPLOY_VULKAN=1
+          # Ubuntu's bundled libgallium links libLLVM.so; opt in to bundling
+          # it so quick-sharun does not abort while building on ubuntu-latest.
+          export I_WANT_FAT_APPIMAGE=1
 
           ./quick-sharun.sh ./AppDir/bin/*
           ./quick-sharun.sh --make-appimage
