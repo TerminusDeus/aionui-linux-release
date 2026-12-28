@@ -37,6 +37,14 @@ Each release includes:
 
 > Only Linux `x86_64` AppImage builds are published. ARM64 is not supported.
 
+## Install with `bin`
+
+Install and track the latest Msty Studio AppImage via the [`bin`](https://github.com/marcosnils/bin) CLI:
+
+```bash
+bin install -a https://github.com/TerminusDeus/mstystudio-linux-release
+```
+
 ## Setup Auto Updates with Gear Lever
 
 To automate updates for your Msty Studio AppImage on Linux, use [Gear Lever](https://github.com/mijorus/gearlever). It supports update sources like GitHub releases and static URLs.
